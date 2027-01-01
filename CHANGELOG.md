@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 - 1 janvier 2027
+
+- Correction des vulnérabilités de sécurité des dépendances NPM (`axios`, `form-data`, `csv-parse`, `node-cron`, etc. : 0 faille en production)
+- Durcissement et réduction de taille des images Docker : build multi-stage, dépendances de développement et `npm` exclus du runtime, utilisateur non-root en mode standalone (archive standalone : ~97 Mo → ~33 Mo)
+- Ajout des labels OCI `org.opencontainers.image.version` et `org.opencontainers.image.revision` alignés sur la version de l'app
+
 ## 1.9.0 - 7 octobre 2026
 
 - Utilisation de la dernière version de [@bokub/linky](https://github.com/bokub/linky/tree/master) pour utiliser la nouvelle API "_Mesure synchrone v2_" d'Enedis. Plus d'informations sur [Conso API](https://conso.boris.sh/migration-2026/)

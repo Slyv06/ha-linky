@@ -1,3 +1,10 @@
+.git
+.github
+.devcontainer
+.vscode
+.husky
 node_modules
 npm-debug.log
 dist
+*.tar.gz
+*.md
