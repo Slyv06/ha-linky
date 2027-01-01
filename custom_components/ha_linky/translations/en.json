@@ -1,0 +1,66 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Linky",
+        "description": "Connect a Linky meter using your Conso API token.",
+        "data": {
+          "token": "Conso API token",
+          "prm": "PRM number (14 digits)",
+          "name": "Name in the Energy dashboard",
+          "production": "Production meter"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "Invalid Conso API token.",
+      "invalid_prm": "This token does not grant access to this PRM."
+    },
+    "abort": {
+      "already_configured": "This PRM is already configured in this mode."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Linky options",
+        "description": "Edit the meter name, token or cost rules (YAML list).",
+        "data": {
+          "name": "Name in the Energy dashboard",
+          "token": "Conso API token",
+          "costs": "Cost rules (YAML)"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "Invalid Conso API token.",
+      "invalid_costs": "Invalid cost configuration (YAML list)."
+    }
+  },
+  "services": {
+    "sync": {
+      "name": "Synchronize Linky data",
+      "description": "Import the latest Linky data into Home Assistant statistics.",
+      "fields": {
+        "entry_id": {
+          "name": "Meter",
+          "description": "Config entry ID of the meter to synchronize (all meters if omitted)."
+        },
+        "full": {
+          "name": "Full import",
+          "description": "Re-import the full history instead of synchronizing recent data."
+        }
+      }
+    },
+    "reset": {
+      "name": "Reset Linky statistics",
+      "description": "Delete all energy and cost statistics created by HA Linky.",
+      "fields": {
+        "entry_id": {
+          "name": "Meter",
+          "description": "Config entry ID of the meter to reset (all meters if omitted)."
+        }
+      }
+    }
+  }
+}

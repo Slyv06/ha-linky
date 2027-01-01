@@ -1,0 +1,66 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Linky",
+        "description": "Connectez un compteur Linky avec votre token Conso API.",
+        "data": {
+          "token": "Token Conso API",
+          "prm": "Numéro de PRM (14 chiffres)",
+          "name": "Nom dans le tableau de bord Énergie",
+          "production": "Compteur en production"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "Token Conso API invalide.",
+      "invalid_prm": "Ce token ne permet pas d'accéder à ce PRM."
+    },
+    "abort": {
+      "already_configured": "Ce PRM est déjà configuré dans ce mode."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options HA Linky",
+        "description": "Modifiez le nom du compteur, le token ou les tarifs (liste YAML).",
+        "data": {
+          "name": "Nom dans le tableau de bord Énergie",
+          "token": "Token Conso API",
+          "costs": "Configuration des coûts (YAML)"
+        }
+      }
+    },
+    "error": {
+      "invalid_token": "Token Conso API invalide.",
+      "invalid_costs": "Configuration des coûts invalide (liste YAML)."
+    }
+  },
+  "services": {
+    "sync": {
+      "name": "Synchroniser les données Linky",
+      "description": "Importe les dernières données Linky dans les statistiques Home Assistant.",
+      "fields": {
+        "entry_id": {
+          "name": "Compteur",
+          "description": "Identifiant de l'entrée de configuration (tous les compteurs si omis)."
+        },
+        "full": {
+          "name": "Import complet",
+          "description": "Réimporte tout l'historique au lieu de synchroniser les données récentes."
+        }
+      }
+    },
+    "reset": {
+      "name": "Réinitialiser les statistiques Linky",
+      "description": "Supprime toutes les statistiques d'énergie et de coûts créées par HA Linky.",
+      "fields": {
+        "entry_id": {
+          "name": "Compteur",
+          "description": "Identifiant de l'entrée de configuration (tous les compteurs si omis)."
+        }
+      }
+    }
+  }
+}

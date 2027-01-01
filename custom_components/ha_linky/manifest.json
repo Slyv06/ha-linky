@@ -4,6 +4,7 @@
   "categories": ["energy.meters_monitoring"],
   "codeowners": ["@Slyv06"],
   "config_flow": true,
+  "dependencies": ["recorder"],
   "documentation": "https://github.com/Slyv06/ha-linky",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Slyv06/ha-linky/issues",
