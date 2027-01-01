@@ -1,0 +1,9 @@
+{
+  "domain": "ha_linky",
+  "name": "Linky",
+  "version": "1.9.1",
+  "documentation": "https://github.com/Slyv06/ha-linky",
+  "issue_tracker": "https://github.com/Slyv06/ha-linky/issues",
+  "codeowners": ["@Slyv06"],
+  "requirements": []
+}
