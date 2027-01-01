@@ -48,7 +48,7 @@
         },
         "full": {
           "name": "Import complet",
-          "description": "Réimporte tout l'historique au lieu de synchroniser les données récentes."
+          "description": "Remplace les statistiques existantes par l'historique disponible via Conso API (environ un an) ou l'export CSV. Les statistiques plus anciennes sont supprimées."
         }
       }
     },

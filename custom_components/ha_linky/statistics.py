@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import logging
 from typing import Any
@@ -11,7 +12,6 @@ from homeassistant.components.recorder.history import state_changes_during_perio
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import (
     async_add_external_statistics,
-    clear_statistics,
     get_last_statistics,
     list_statistic_ids,
 )
@@ -27,6 +27,8 @@ from .api import StatisticPoint
 from .cost import PricePoint
 
 _LOGGER = logging.getLogger(__name__)
+
+CLEAR_TIMEOUT = 300
 
 
 def statistic_id(prm: str, production: bool, is_cost: bool = False) -> str:
@@ -65,7 +67,9 @@ async def async_import_statistics(
 
 async def async_is_new_prm(hass: HomeAssistant, sid: str) -> bool:
     """Return True if the statistic ID does not exist yet in the recorder."""
-    ids = await hass.async_add_executor_job(list_statistic_ids, hass, {sid}, "sum")
+    ids = await get_instance(hass).async_add_executor_job(
+        list_statistic_ids, hass, {sid}
+    )
     return not any(item.get("statistic_id") == sid for item in ids)
 
 
@@ -73,8 +77,8 @@ async def async_find_last_statistic(
     hass: HomeAssistant, sid: str
 ) -> dict[str, Any] | None:
     """Return the last stored statistic (start datetime and cumulative sum)."""
-    result = await hass.async_add_executor_job(
-        get_last_statistics, hass, 1, sid, False, {"start", "sum"}
+    result = await get_instance(hass).async_add_executor_job(
+        get_last_statistics, hass, 1, sid, False, {"sum"}
     )
     rows = result.get(sid) or []
     if not rows:
@@ -92,7 +96,12 @@ async def async_find_last_statistic(
 
 async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> None:
     """Delete all statistics for the given IDs."""
-    await hass.async_add_executor_job(clear_statistics, get_instance(hass), statistic_ids)
+    done = asyncio.Event()
+    get_instance(hass).async_clear_statistics(
+        statistic_ids, on_done=lambda: hass.loop.call_soon_threadsafe(done.set)
+    )
+    async with asyncio.timeout(CLEAR_TIMEOUT):
+        await done.wait()
 
 
 async def async_get_entity_history(
@@ -103,7 +112,7 @@ async def async_get_entity_history(
 ) -> list[PricePoint]:
     """Fetch the numeric states of a price entity over a time window."""
     try:
-        states = await hass.async_add_executor_job(
+        states = await get_instance(hass).async_add_executor_job(
             state_changes_during_period,
             hass,
             dt_util.as_utc(start),

@@ -107,7 +107,7 @@ def test_cost_from_entity_history():
 
 @pytest.mark.parametrize(
     ("unit", "expected"),
-    [("€/kWh", 0.25), (None, 0.25), ("c€/kWh", 0.0025), ("cent/kWh", 0.0025), ("EUR/MWh", 0.00025)],
+    [("€/kWh", 0.25), (None, 0.25), ("c€/kWh", 0.0025), ("cent/kWh", 0.0025), ("EUR/MWh", 0.00025), ("c€/MWh", 0.0000025)],
 )
 def test_price_unit_conversion(unit, expected):
     assert convert_price_unit(0.25, unit) == pytest.approx(expected)
@@ -123,3 +123,12 @@ def test_validate_costs():
         validate_costs([{}])
     with pytest.raises(Exception):
         validate_costs([{"entity_id": "sensor.price", "after": "06:30"}])
+
+
+def test_validate_cost_times_and_dates():
+    assert validate_costs([{"price": 0.2, "after": 1320, "start_date": "2024-01-01"}]) == [
+        {"price": 0.2, "after": "22:00", "start_date": "2024-01-01"}
+    ]
+    for bad in ({"after": "22h"}, {"before": "25:00"}, {"start_date": "01/01/2024"}):
+        with pytest.raises(Exception):
+            validate_costs([{"price": 0.2, **bad}])

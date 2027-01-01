@@ -53,6 +53,8 @@ class LinkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             try:
                 validate_token(token, prm)
+                if not prm.isdecimal():
+                    raise ValueError("PRM")
             except ValueError as exc:
                 errors["base"] = "invalid_prm" if "PRM" in str(exc) else "invalid_token"
             else:

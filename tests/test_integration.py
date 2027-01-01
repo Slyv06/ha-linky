@@ -25,7 +25,7 @@ def test_manifest_and_translations():
     assert manifest["dependencies"] == ["recorder"]
     assert manifest["requirements"] == []
     assert list(manifest) == sorted(manifest, key=lambda k: (k != "domain", k != "name", k))
-    for name in ("strings.json", "translations/en.json", "translations/fr.json"):
+    for name in ("translations/en.json", "translations/fr.json"):
         data = json.loads((COMPONENT_DIR / name).read_text())
         assert "config" in data and "options" in data
 

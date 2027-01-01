@@ -55,9 +55,13 @@ Le coût est importé dans une statistique dédiée `<name> (costs)` en `€`, �
 - **Ensuite** : synchronisation deux fois par jour vers ~6h et ~9h (les données de la veille ne sont disponibles qu'à partir du lendemain matin).
 - Les identifiants de statistiques (`linky:<PRM>`, `linky_prod:<PRM>`, `..._cost`) sont **identiques à ceux de l'app Docker** : les données et le tableau de bord Énergie existants sont conservés.
 
+> Avant d'installer l'intégration, arrêtez l'app Docker et désactivez son démarrage automatique : les deux écrivent dans les mêmes statistiques.
+
 ## Services
 
-- `ha_linky.sync` : déclenche une synchronisation (`full: true` pour réimporter tout l'historique, `entry_id` pour cibler un compteur)
+Ces services sont réservés aux administrateurs.
+
+- `ha_linky.sync` : déclenche une synchronisation (`entry_id` pour cibler un compteur). Avec `full: true`, les statistiques existantes sont **remplacées** par l'historique disponible (environ 1 an, ou l'export CSV) : les données plus anciennes sont supprimées
 - `ha_linky.reset` : supprime les statistiques d'énergie et de coûts d'un compteur (ou de tous)
 
 ## Développement

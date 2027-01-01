@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
-from datetime import timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 import logging
 import os
 import random
@@ -17,7 +17,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .api import (
@@ -65,23 +67,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     _async_register_services(hass)
 
-    minute = random.randrange(60)
+    hour_offset, minute = divmod(random.randrange(90), 60)
     second = random.randrange(60)
+    sync_hours = (6 + hour_offset, 9 + hour_offset)
     _LOGGER.info(
-        "Synchronization planned every day at 06:%02d:%02d and 09:%02d:%02d",
-        minute,
-        second,
-        minute,
-        second,
+        "Synchronization planned every day at %s",
+        " and ".join(f"{hour:02d}:{minute:02d}:{second:02d}" for hour in sync_hours),
     )
 
     @callback
     def _async_scheduled_sync(_now) -> None:
-        hass.async_create_task(coordinator.async_sync())
+        coordinator.async_start()
 
     entry.async_on_unload(
         async_track_time_change(
-            hass, _async_scheduled_sync, hour={6, 9}, minute=minute, second=second
+            hass, _async_scheduled_sync, hour=sync_hours, minute=minute, second=second
         )
     )
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -92,9 +92,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    coordinator = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
-    if coordinator is not None:
-        await coordinator.async_stop()
+    hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     if not hass.data.get(DOMAIN):
         hass.data.pop(DOMAIN, None)
         for service in (SERVICE_SYNC, SERVICE_RESET):
@@ -114,11 +112,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
     if hass.services.has_service(DOMAIN, SERVICE_SYNC):
         return
 
-    schema = vol.Schema(
-        {
-            vol.Optional("entry_id"): cv.string,
-            vol.Optional(ATTR_FULL, default=False): cv.boolean,
-        }
+    reset_schema = vol.Schema({vol.Optional("entry_id"): cv.string})
+    sync_schema = reset_schema.extend(
+        {vol.Optional(ATTR_FULL, default=False): cv.boolean}
     )
 
     async def _async_get_coordinators(call: ServiceCall) -> list[LinkyCoordinator]:
@@ -141,8 +137,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
         coordinators = await _async_get_coordinators(call)
         await asyncio.gather(*(coord.async_reset() for coord in coordinators))
 
-    hass.services.async_register(DOMAIN, SERVICE_SYNC, async_handle_sync, schema=schema)
-    hass.services.async_register(DOMAIN, SERVICE_RESET, async_handle_reset, schema=schema)
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_SYNC, async_handle_sync, schema=sync_schema
+    )
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_RESET, async_handle_reset, schema=reset_schema
+    )
 
 
 class LinkyCoordinator:
@@ -151,7 +151,6 @@ class LinkyCoordinator:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
     @property
@@ -166,7 +165,9 @@ class LinkyCoordinator:
 
     def async_start(self) -> None:
         """Launch the initial import or synchronization in the background."""
-        self._task = self.hass.async_create_task(self._async_run_safe())
+        self.entry.async_create_background_task(
+            self.hass, self._async_run_safe(), f"{DOMAIN} sync {self.entry.entry_id}"
+        )
 
     async def _async_run_safe(self) -> None:
         try:
@@ -174,13 +175,12 @@ class LinkyCoordinator:
         except Exception as exc:  # noqa: BLE001
             _LOGGER.exception("HA Linky synchronization failed: %s", exc)
 
-    async def async_stop(self) -> None:
-        """Cancel any running synchronization task."""
-        if self._task is not None and not self._task.done():
-            self._task.cancel()
-
     async def async_reset(self) -> None:
         """Remove all statistics created by this meter."""
+        async with self._lock:
+            await self._async_clear()
+
+    async def _async_clear(self) -> None:
         prm = self.config[CONF_PRM]
         production = self.config[CONF_PRODUCTION]
         await async_clear_statistics(
@@ -193,7 +193,7 @@ class LinkyCoordinator:
         """Import full history or synchronize new data since the last statistic."""
         async with self._lock:
             if full:
-                await self._async_init()
+                await self._async_init(replace=True)
                 return
 
             prm = self.config[CONF_PRM]
@@ -212,17 +212,20 @@ class LinkyCoordinator:
                 return
 
             now = dt_util.now(self.tz)
-            is_syncing_needed = last["start"] < now - timedelta(days=2) and now.hour >= 6
+            # Compare the start of the last day, not its last hour, or the sync is a day late
+            last_day = last["start"].astimezone(self.tz).replace(hour=0)
+            is_syncing_needed = last_day < now - timedelta(days=2) and now.hour >= 6
             if not is_syncing_needed:
                 _LOGGER.debug("Everything is up-to-date, nothing to synchronize")
                 return
 
-            first_day = last["start"].astimezone(self.tz).date() + timedelta(days=1)
+            first_day = last_day.date() + timedelta(days=1)
             _LOGGER.info(
                 "Synchronization started for %s data",
                 "production" if production else "consumption",
             )
-            energy = await self._async_fetch_energy(first_day)
+            # A partial import would leave a permanent gap: wait for the next run instead
+            energy = await self._async_fetch_energy(first_day, require_complete=True)
             if not energy:
                 return
 
@@ -237,35 +240,54 @@ class LinkyCoordinator:
             )
             await self._async_import_costs(energy, from_sync=True)
 
-    async def _async_init(self) -> None:
-        """Import historical data (CSV export if present, otherwise Conso API)."""
+    async def _async_init(self, *, replace: bool = False) -> None:
+        """Import historical data (CSV export if present, otherwise Conso API).
+
+        With replace, existing statistics are only removed once new data is available.
+        """
         prm = self.config[CONF_PRM]
         production = self.config[CONF_PRODUCTION]
         name = self.config.get(CONF_NAME, DEFAULT_NAME)
         _LOGGER.info(
-            "New PRM detected, historical %s data import is starting",
+            "Historical %s data import is starting",
             "production" if production else "consumption",
         )
 
         energy = await self._async_read_csv(prm, production)
         if not energy:
-            energy = await self._async_fetch_energy(None)
+            energy = await self._async_fetch_energy(None, require_complete=replace)
         if not energy:
+            if replace:
+                raise HomeAssistantError(
+                    f"No history found for PRM {prm}, existing statistics were kept"
+                )
             _LOGGER.warning("No history found for PRM %s", prm)
             return
+
+        if replace:
+            await self._async_clear()
 
         stats = format_as_statistics(group_data_points_by_hour(energy, self.tz))
         await async_import_statistics(self.hass, prm, name, production, False, stats)
         await self._async_import_costs(energy, from_sync=False)
 
-    async def _async_fetch_energy(self, first_day) -> list[DataPoint]:
+    async def _async_fetch_energy(
+        self, first_day: date | None, *, require_complete: bool = False
+    ) -> list[DataPoint]:
         """Fetch energy data from Conso API."""
-        return await LinkyClient(
+        client = LinkyClient(
+            async_get_clientsession(self.hass),
             self.config[CONF_TOKEN],
             self.config[CONF_PRM],
             self.config[CONF_PRODUCTION],
             self.tz,
-        ).get_energy_data(first_day)
+        )
+        energy = await client.get_energy_data(first_day)
+        if require_complete and not client.complete:
+            raise HomeAssistantError(
+                "Conso API returned incomplete data, existing statistics were kept"
+            )
+        return energy
 
     async def _async_read_csv(self, prm: str, production: bool) -> list[DataPoint]:
         """Read an Enedis hourly CSV export from the configuration folder."""
@@ -277,7 +299,7 @@ class LinkyCoordinator:
             except OSError:
                 return []
             for filename in filenames:
-                match = HISTORY_FILE_RE.match(filename)
+                match = HISTORY_FILE_RE.search(filename)
                 if not match:
                     continue
                 is_file_production = match.group(1).lower() == "prod"
@@ -311,7 +333,7 @@ class LinkyCoordinator:
         costs = [
             cost
             for cost in self.config.get(CONF_COSTS) or []
-            if bool(cost.get("production", False)) == production
+            if cost.get("production", production) == production
             and (not cost.get("prm") or cost["prm"] == prm)
         ]
         if not costs:
@@ -347,6 +369,16 @@ class LinkyCoordinator:
         )
 
 
+def _validate_time(value: Any) -> str:
+    """Return a HH:MM string, accepting unquoted YAML times parsed as base 60 integers."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = f"{value // 60:02d}:{value % 60:02d}"
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})", str(value))
+    if not match or int(match[1]) > 24 or int(match[2]) > 59:
+        raise vol.Invalid("after and before must use the HH:MM format")
+    return f"{int(match[1]):02d}:{match[2]}"
+
+
 def validate_costs(costs: Any) -> list[dict]:
     """Validate the cost configuration list (port of src/config.ts)."""
     if not isinstance(costs, list):
@@ -369,18 +401,23 @@ def validate_costs(costs: Any) -> list[dict]:
         if has_price:
             entry["price"] = float(item["price"])
             for key in ("after", "before"):
-                if item.get(key):
-                    entry[key] = str(item[key])
+                if item.get(key) is not None:
+                    entry[key] = _validate_time(item[key])
             if item.get("weekday"):
                 weekdays = item["weekday"]
                 if not isinstance(weekdays, list) or any(w not in WEEKDAYS for w in weekdays):
                     raise vol.Invalid(f"weekday must be a list of {', '.join(WEEKDAYS)}")
-                entry["weekday"] = weekdays
+                entry["weekday"] = [str(weekday) for weekday in weekdays]
         else:
-            entry["entity_id"] = item["entity_id"]
-        for key in ("start_date", "end_date", "prm"):
+            entry["entity_id"] = str(item["entity_id"])
+        for key in ("start_date", "end_date"):
             if item.get(key):
-                entry[key] = str(item[key])
+                try:
+                    entry[key] = datetime.strptime(str(item[key]), "%Y-%m-%d").date().isoformat()
+                except ValueError as exc:
+                    raise vol.Invalid(f"{key} must use the YYYY-MM-DD format") from exc
+        if item.get("prm"):
+            entry["prm"] = str(item["prm"])
         if "production" in item:
             entry["production"] = bool(item["production"])
         result.append(entry)

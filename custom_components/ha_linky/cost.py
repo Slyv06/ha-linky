@@ -27,12 +27,12 @@ def convert_price_unit(price: float, unit: str | None) -> float:
     if not unit:
         return price
     lower_unit = unit.lower()
+    if "cent/mwh" in lower_unit or "c€/mwh" in lower_unit:
+        return price / 100000
     if "c€" in lower_unit or "cent" in lower_unit or "¢" in lower_unit:
         return price / 100
     if "eur/mwh" in lower_unit or "€/mwh" in lower_unit:
         return price / 1000
-    if "cent/mwh" in lower_unit or "c€/mwh" in lower_unit:
-        return price / 100000
     return price
 
 

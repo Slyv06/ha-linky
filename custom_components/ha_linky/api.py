@@ -76,7 +76,7 @@ def decode_token_prms(token: str) -> list[str]:
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError("Le token est invalide") from exc
 
-    prms = decoded.get("sub")
+    prms = decoded.get("sub") if isinstance(decoded, dict) else None
     if not isinstance(prms, list) or not prms:
         raise ValueError("Le token est invalide")
     return [str(prm) for prm in prms]
@@ -131,8 +131,8 @@ def extract_linky_points(data: Any) -> list[dict[str, Any]]:
 
 
 def js_round(value: float) -> float:
-    """Round half away from zero, like JavaScript Math.round."""
-    return math.floor(value + 0.5) if value >= 0 else math.ceil(value - 0.5)
+    """Round half up, like JavaScript Math.round."""
+    return math.floor(value + 0.5)
 
 
 def format_daily_data(points: list[dict[str, Any]], tz: tzinfo = timezone.utc) -> list[DataPoint]:
@@ -226,7 +226,16 @@ def get_error_description(error: Any) -> str:
 class LinkyClient:
     """Async client for https://conso.boris.sh."""
 
-    def __init__(self, token: str, prm: str, production: bool, tz: tzinfo = timezone.utc):
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        token: str,
+        prm: str,
+        production: bool,
+        tz: tzinfo = timezone.utc,
+    ) -> None:
+        self.session = session
+        self.complete = True
         self.token = token
         self.prm = prm
         self.production = production
@@ -246,14 +255,13 @@ class LinkyClient:
             "User-Agent": USER_AGENT,
         }
         timeout = aiohttp.ClientTimeout(total=60)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(
-                f"{API_HOST}/api/{data_type}", params=params, headers=headers
-            ) as response:
-                text = await response.text()
-                if response.status >= 400:
-                    raise ConsoApiError(text)
-                return await response.json(content_type=None)
+        async with self.session.get(
+            f"{API_HOST}/api/{data_type}", params=params, headers=headers, timeout=timeout
+        ) as response:
+            text = await response.text()
+            if response.status >= 400:
+                raise ConsoApiError(text)
+            return json.loads(text)
 
     async def get_energy_data(self, first_day: date | None) -> list[DataPoint]:
         """Import recent half-hourly load curve and up to one year of daily data."""
@@ -288,7 +296,7 @@ class LinkyClient:
             )
             offset += 7
         except (aiohttp.ClientError, ConsoApiError, ValueError, TimeoutError) as exc:
-            _LOGGER.debug(
+            _LOGGER.warning(
                 "Cannot fetch %s load curve from %s to %s: %s",
                 keyword,
                 from_date,
@@ -321,6 +329,7 @@ class LinkyClient:
                 if first_day is None and description in HISTORY_LIMIT_ERRORS:
                     _LOGGER.info("All available %s data has been imported", keyword)
                     break
+                self.complete = description in HISTORY_LIMIT_ERRORS
                 _LOGGER.warning(
                     "Cannot fetch daily %s data from %s to %s: %s",
                     keyword,

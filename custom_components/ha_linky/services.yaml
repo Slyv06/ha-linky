@@ -1,0 +1,17 @@
+sync:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: ha_linky
+    full:
+      default: false
+      selector:
+        boolean:
+
+reset:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: ha_linky
