@@ -1,12 +1,12 @@
 {
   "domain": "ha_linky",
   "name": "Linky",
-  "version": "1.9.1",
-  "documentation": "https://github.com/Slyv06/ha-linky",
-  "issue_tracker": "https://github.com/Slyv06/ha-linky/issues",
-  "codeowners": ["@Slyv06"],
-  "requirements": [],
   "categories": ["energy.meters_monitoring"],
+  "codeowners": ["@Slyv06"],
+  "config_flow": true,
+  "documentation": "https://github.com/Slyv06/ha-linky",
   "iot_class": "cloud_polling",
-  "config_flow": true
+  "issue_tracker": "https://github.com/Slyv06/ha-linky/issues",
+  "requirements": [],
+  "version": "1.9.1"
 }
